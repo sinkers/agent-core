@@ -14,6 +14,9 @@ POC="$(dirname "$HERE")"
 export KUBECONFIG="${POC}/kubeconfig"
 REGISTRY_PUSH=127.0.0.1:15000
 REGISTRY_PULL=registry.poc:5000
+# Build on nas01 (images and cache stay on its data disk, not the Mac). Off the home network use S2Z_DOCKER_CONTEXT=orbstack.
+# The builder is the docker-driver builder named after the context, so FROM a just-built local image works.
+DOCKER_CTX="${S2Z_DOCKER_CONTEXT:-nas01}"
 DRY_RUN=false
 CMD="${1:-up}"; [ "${2:-}" = "--dry-run" ] && DRY_RUN=true
 
@@ -30,9 +33,9 @@ up() {
     export BUCKET="$bucket"
     if [ "$DRY_RUN" = true ]; then envsubst < "${HERE}/memory.yaml"; return; fi
     log "backup image"
-    docker buildx build --builder "${BUILDX_BUILDER:-orbstack}" --platform linux/amd64 --load -t memory-backup:1 -f "${HERE}/Dockerfile.backup" "$HERE" >/dev/null
+    docker --context "$DOCKER_CTX" buildx build --builder "$DOCKER_CTX" --platform linux/amd64 --load -t memory-backup:1 -f "${HERE}/Dockerfile.backup" "$HERE" >/dev/null
     local tar; tar="$(mktemp -t memory-backup).tar"
-    docker save -o "$tar" memory-backup:1 && crane push --insecure "$tar" "${REGISTRY_PUSH}/memory-backup:1" >/dev/null
+    docker --context "$DOCKER_CTX" save -o "$tar" memory-backup:1 && crane push --insecure "$tar" "${REGISTRY_PUSH}/memory-backup:1" >/dev/null
     rm -f "$tar"
     log "applying (proxy image ${PROXY_IMAGE})"
     envsubst '${PROXY_IMAGE} ${BACKUP_IMAGE} ${BUCKET}' < "${HERE}/memory.yaml" | kubectl apply -f -
