@@ -39,6 +39,9 @@ export KUBECONFIG="${POC_KUBECONFIG:-${HERE}/kubeconfig}"
 NS=agents
 REGISTRY_PUSH=127.0.0.1:15000
 REGISTRY_PULL=registry.poc:5000
+# Build on nas01 (images and cache stay on its data disk, not the Mac). Off the home network use S2Z_DOCKER_CONTEXT=orbstack.
+# The builder is the docker-driver builder named after the context, so FROM a just-built local image works.
+DOCKER_CTX="${S2Z_DOCKER_CONTEXT:-nas01}"
 DRY_RUN=false
 TAG=""
 
@@ -57,11 +60,11 @@ default_tag() {
 build() {
     local core="agent-core:s2z-${TAG}" poc="agent-core-poc:${TAG}" tar
     log "building ${core} and ${poc} (linux/amd64)"
-    run docker buildx build --builder "${BUILDX_BUILDER:-orbstack}" --platform linux/amd64 --load -t "$core" "$ROOT"
-    run docker buildx build --builder "${BUILDX_BUILDER:-orbstack}" --platform linux/amd64 --load --build-arg "AGENT_CORE_IMAGE=${core}" \
+    run docker --context "$DOCKER_CTX" buildx build --builder "$DOCKER_CTX" --platform linux/amd64 --load -t "$core" "$ROOT"
+    run docker --context "$DOCKER_CTX" buildx build --builder "$DOCKER_CTX" --platform linux/amd64 --load --build-arg "AGENT_CORE_IMAGE=${core}" \
         -t "$poc" -f "${HERE}/image/Dockerfile" "$HERE"
     tar="$(mktemp -t s2z-image).tar"
-    run docker save -o "$tar" "$poc"
+    run docker --context "$DOCKER_CTX" save -o "$tar" "$poc"
     log "pushing to ${REGISTRY_PULL}/agent-core-poc:${TAG}"
     run crane push --insecure "$tar" "${REGISTRY_PUSH}/agent-core-poc:${TAG}"
     rm -f "$tar"
@@ -186,10 +189,10 @@ voxhelm_up() {
     [ -d "$src" ] || die "voice-gateway source not found at ${src} (set VOXHELM_GATEWAY_SRC)"
     tag="$(git -C "$src" rev-parse --short HEAD 2>/dev/null || date +%Y%m%d%H%M)"
     log "building voice-gateway ${tag} (linux/amd64)"
-    run docker buildx build --builder "${BUILDX_BUILDER:-orbstack}" --platform linux/amd64 --load -t "voice-gateway:${tag}" \
+    run docker --context "$DOCKER_CTX" buildx build --builder "$DOCKER_CTX" --platform linux/amd64 --load -t "voice-gateway:${tag}" \
         -f "${HERE}/voxhelm/Dockerfile.voice-gateway" "$src"
     tar="$(mktemp -t s2z-vg).tar"
-    run docker save -o "$tar" "voice-gateway:${tag}"
+    run docker --context "$DOCKER_CTX" save -o "$tar" "voice-gateway:${tag}"
     run crane push --insecure "$tar" "${REGISTRY_PUSH}/voice-gateway:${tag}"
     rm -f "$tar"
     image="${REGISTRY_PULL}/voice-gateway:${tag}"
